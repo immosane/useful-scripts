@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # WSL / Windows isolation configurator
+# Release: v1.0.4 — keeps WSLg and preserves \\wsl.localhost access.
 # Idempotent: merges INI files, backs up only changed files, and marks cleaned shell lines.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
-VERSION="1.0.1"
+VERSION="1.0.4"
 ORIGINAL_ARGS=("$@")
 MODE="apply"
 AUTO_SHUTDOWN=1
 KEEP_INTEROP=0
 KEEP_MOUNTS=0
-KEEP_WSLG=0
+KEEP_WSLG=1
 KEEP_PROXY_ENV=0
 KEEP_GIT_HELPER=0
 KEEP_SSH_LINKS=0
@@ -27,7 +28,8 @@ usage() {
   --no-shutdown              完成后不自动关闭 WSL
   --keep-interop             保留从 WSL 启动 Windows 程序的能力
   --keep-mounts              保留 C:/D: 自动挂载
-  --keep-wslg                保留 Linux GUI/WSLg
+  --keep-wslg                保留 Linux GUI/WSLg（兼容旧参数，现为默认）
+  --disable-wslg             关闭 Linux GUI/WSLg
   --keep-proxy-env           不清理 shell 中的 HTTP_PROXY/ALL_PROXY 等
   --keep-git-helper          不移除指向 Windows 的 Git credential helper
   --keep-ssh-links           不隔离指向 Windows 文件系统的 SSH 软链接
@@ -38,10 +40,10 @@ usage() {
 默认配置：
   - 保留 systemd（兼容 wsl-tun.service）
   - 禁止 Windows PATH 注入与 Win32 互操作
-  - 禁止 Windows 磁盘自动挂载和 /etc/fstab 自动处理
+  - 禁止 Windows 磁盘自动挂载；保留 /etc/fstab 处理以维持 \\wsl.localhost 文件服务
   - WSL 2 使用 NAT；启用防火墙；关闭 Windows 自动代理
   - 保留 Windows -> WSL 的 localhost 端口转发
-  - 关闭 WSLg
+  - 保留 WSLg
   - 清理手动加入的 Windows PATH、WSLENV、代理环境变量
   - 隔离 Windows Git 凭据助手和 SSH 软链接
 EOF
@@ -54,6 +56,7 @@ while (($#)); do
     --keep-interop) KEEP_INTEROP=1 ;;
     --keep-mounts) KEEP_MOUNTS=1 ;;
     --keep-wslg) KEEP_WSLG=1 ;;
+    --disable-wslg) KEEP_WSLG=0 ;;
     --keep-proxy-env) KEEP_PROXY_ENV=1 ;;
     --keep-git-helper) KEEP_GIT_HELPER=1 ;;
     --keep-ssh-links) KEEP_SSH_LINKS=1 ;;
@@ -412,7 +415,9 @@ PY
 }
 
 configure_linux_ini() {
-  local interop="false" automount="false" mountfstab="false"
+  # Keep mountFsTab=true even when Windows drives are not automounted.
+  # Current WSL 2 versions may otherwise skip the Plan 9 server, breaking \\wsl.localhost.
+  local interop="false" automount="false" mountfstab="true"
   [[ $KEEP_INTEROP -eq 1 ]] && interop="true"
   [[ $KEEP_MOUNTS -eq 1 ]] && automount="true" && mountfstab="true"
 
@@ -428,8 +433,8 @@ configure_linux_ini() {
 
 configure_windows_ini() {
   [[ -n "$WIN_HOME_LINUX" ]] || return 0
-  local wslg="false"
-  [[ $KEEP_WSLG -eq 1 ]] && wslg="true"
+  local wslg="true"
+  [[ $KEEP_WSLG -eq 0 ]] && wslg="false"
   update_ini "$WIN_HOME_LINUX/.wslconfig" "windows/.wslconfig" \
     "wsl2|networkingMode|nat" \
     "wsl2|firewall|true" \
