@@ -1,1 +1,1 @@
-用于存储有用脚本的仓库。
+A repo for useful scripts
